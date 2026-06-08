@@ -115,6 +115,10 @@ func NewServer(pcf pcf, tlsKeyLogPath string) (*Server, error) {
 	})
 	applyRoutes(policyAuthorizationGroup, policyAuthorizationRoutes)
 
+	xcnDedicatedBearerRoutes := s.getXcnDedicatedBearerRoutes()
+	xcnDedicatedBearerGroup := s.router.Group("/xcn-dedicated-bearer/v1")
+	applyRoutes(xcnDedicatedBearerGroup, xcnDedicatedBearerRoutes)
+
 	uePolicyRoutes := s.getUePolicyRoutes()
 	uePolicyGroup := s.router.Group(factory.PcfUePolicyCtlResUriPrefix)
 	uePolicyRouterAuthorizationCheck := util.NewRouterAuthorizationCheck(models.ServiceName_NPCF_UE_POLICY_CONTROL)
