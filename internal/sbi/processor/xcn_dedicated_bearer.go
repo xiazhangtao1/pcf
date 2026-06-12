@@ -195,10 +195,33 @@ func (p *Processor) createXcnPccRule(
 	var5qi int32,
 	request XcnDedicatedBearerRequest,
 ) (*models.PccRule, error) {
-	pccRule, problemDetail := handleMediaSubComponent(smPolicy, medComp, medSubComp, var5qi)
-	if problemDetail != nil {
-		return nil, errors.New(problemDetail.Detail)
+	flowInfos, err := getFlowInfos(medSubComp)
+	if err != nil {
+		return nil, err
 	}
+
+	id := nextAvailableXcnRuleID(smPolicy)
+	precedence := getAvailablePrecedence(smPolicy.PolicyDecision.PccRules)
+	pccRule := util.CreatePccRule(id, precedence, flowInfos, xcnDedicatedBearerAfAppID)
+	qosData := util.CreateQosData(id, var5qi, 8)
+	if var5qi <= 4 {
+		var ul, dl bool
+		var problemDetail *models.ProblemDetails
+		qosData, ul, dl = updateQosInMedSubComp(&qosData, medComp, medSubComp)
+		if problemDetail = modifyRemainBitRate(smPolicy, &qosData, ul, dl); problemDetail != nil {
+			return nil, errors.New(problemDetail.Detail)
+		}
+	}
+
+	for i := range flowInfos {
+		flowInfos[i].PackFiltId = nextAvailableXcnPackFiltID(smPolicy)
+		smPolicy.PackFiltMapToPccRuleId[flowInfos[i].PackFiltId] = pccRule.PccRuleId
+	}
+	pccRule.FlowInfos = flowInfos
+	tcData := util.CreateTcData(id, "", medSubComp.FStatus)
+	util.SetPccRuleRelatedData(smPolicy.PolicyDecision, pccRule, tcData, &qosData, nil, nil)
+	smPolicy.PccRuleIdGenerator = id + 1
+
 	for _, qosID := range pccRule.RefQosData {
 		qosData := smPolicy.PolicyDecision.QosDecs[qosID]
 		if qosData == nil {
@@ -227,6 +250,33 @@ func (p *Processor) createXcnPccRule(
 		smPolicy.PolicyDecision.QosDecs[qosID] = qosData
 	}
 	return pccRule, nil
+}
+
+func nextAvailableXcnRuleID(smPolicy *pcf_context.UeSmPolicyData) int32 {
+	id := smPolicy.PccRuleIdGenerator
+	for {
+		pccRuleID := util.GetPccRuleId(id)
+		qosID := util.GetQosId(id)
+		tcID := util.GetTcId(id)
+		_, pccExists := smPolicy.PolicyDecision.PccRules[pccRuleID]
+		_, qosExists := smPolicy.PolicyDecision.QosDecs[qosID]
+		_, tcExists := smPolicy.PolicyDecision.TraffContDecs[tcID]
+		if !pccExists && !qosExists && !tcExists {
+			return id
+		}
+		id++
+	}
+}
+
+func nextAvailableXcnPackFiltID(smPolicy *pcf_context.UeSmPolicyData) string {
+	for {
+		packFiltID := util.GetPackFiltId(smPolicy.PackFiltIdGenerator)
+		if _, exists := smPolicy.PackFiltMapToPccRuleId[packFiltID]; !exists {
+			smPolicy.PackFiltIdGenerator++
+			return packFiltID
+		}
+		smPolicy.PackFiltIdGenerator++
+	}
 }
 
 func (p *Processor) findSmPolicyBySupiAndPduSessionID(supi string, pduSessionID int32) (*pcf_context.UeSmPolicyData, bool) {
